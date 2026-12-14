@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -136,6 +137,7 @@ fun AgroApp() {
     if (logueado) {
         HomeScreen(onLogout = {
             AppContainer.authRepository.cerrarSesion()
+            AppContainer.pedidoRepository.limpiar()
             logueado = false
         })
     } else {
@@ -547,6 +549,7 @@ private fun EmblemaDronTech() {
 /* ------------------------------ HOME ----------------------------- */
 
 private enum class Tab(val titulo: String, val icono: ImageVector) {
+    INICIO("Inicio", Icons.Default.Home),
     MAPA("Mapa", Icons.Default.Place),
     ESTADO("Estado", Icons.Default.Info),
     PEDIDOS("Pedidos", Icons.Default.ShoppingCart),
@@ -604,12 +607,282 @@ fun HomeScreen(onLogout: () -> Unit) {
                 label = "transicion_pestanas"
             ) { pestanaActual ->
                 when (pestanaActual) {
+                    Tab.INICIO -> InicioScreen(
+                        onNavegar = { destino -> tabIndex = destino.ordinal }
+                    )
                     Tab.MAPA -> MapaScreen()
                     Tab.ESTADO -> EstadoScreen()
                     Tab.PEDIDOS -> PedidosScreen()
                     Tab.PERFIL -> PerfilScreen(onLogout = onLogout)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InicioScreen(
+    onNavegar: (Tab) -> Unit,
+    estadoVm: EstadoViewModel = viewModel(),
+    pedidosVm: PedidosViewModel = viewModel()
+) {
+    val usuario = AppContainer.authRepository.usuarioActual
+        ?: Usuario("agricultor@tecmundo.cl", "Agricultor")
+    val dron by estadoVm.dron.collectAsState()
+    val misiones by estadoVm.misiones.collectAsState()
+    val alertas by estadoVm.alertas.collectAsState()
+    val pedidos by pedidosVm.pedidos.collectAsState()
+
+    LaunchedEffect(Unit) {
+        AppContainer.pedidoRepository.sincronizarDesdeApi()
+    }
+
+    val pedidosActivos = pedidos.count { it.estado != EstadoPedido.ENTREGADO }
+    val totalHectareas = remember(misiones) { misiones.sumOf { it.hectareas } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Tarjeta de bienvenida + estado en vivo del dron
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = NegroIntenso,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "PANEL DE CONTROL",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AzulSuave
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Hola, ${usuario.nombre}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = BlancoPuro
+                        )
+                    }
+                    EtiquetaEstadoDron(dron.estado)
+                }
+
+                HorizontalDivider(color = GrisBorde.copy(alpha = 0.25f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${dron.nombre} · Batería ${dron.bateria}%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = GrisBorde
+                    )
+                    Text(
+                        text = "Ver mapa →",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = AzulSuave,
+                        modifier = Modifier.clickable { onNavegar(Tab.MAPA) }
+                    )
+                }
+            }
+        }
+
+        // 2. Cuadrícula 2x2 de accesos rápidos a los módulos
+        Text(
+            text = "Módulos de operación",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = NegroIntenso
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TarjetaModuloInicio(
+                titulo = "Mapa GPS",
+                dato = dron.nombre,
+                detalle = "Ubicación en vivo",
+                icono = Icons.Default.Place,
+                colorFondoIcono = AzulSuave,
+                colorIcono = AzulAcento,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavegar(Tab.MAPA) }
+            )
+            TarjetaModuloInicio(
+                titulo = "Estado",
+                dato = "${"%.1f".format(totalHectareas)} ha",
+                detalle = "${misiones.size} misiones",
+                icono = Icons.Default.Info,
+                colorFondoIcono = GrisFondoSuave,
+                colorIcono = NegroIntenso,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavegar(Tab.ESTADO) }
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TarjetaModuloInicio(
+                titulo = "Pedidos",
+                dato = "${pedidos.size} totales",
+                detalle = "$pedidosActivos activos",
+                icono = Icons.Default.ShoppingCart,
+                colorFondoIcono = AzulSuave,
+                colorIcono = AzulAcento,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavegar(Tab.PEDIDOS) }
+            )
+            TarjetaModuloInicio(
+                titulo = "Perfil",
+                dato = "Operador",
+                detalle = "Cuenta y avisos",
+                icono = Icons.Default.Person,
+                colorFondoIcono = GrisFondoSuave,
+                colorIcono = NegroIntenso,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavegar(Tab.PERFIL) }
+            )
+        }
+
+        // 3. Resumen de última alerta o estado óptimo
+        Text(
+            text = "Avisos del sistema",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = NegroIntenso
+        )
+
+        val ultimaAlerta = alertas.firstOrNull()
+        if (ultimaAlerta != null) {
+            Card(
+                onClick = { onNavegar(Tab.ESTADO) },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = RojoSuave),
+                border = BorderStroke(1.dp, RojoAcento.copy(alpha = 0.3f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = RojoAcento,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(ultimaAlerta.titulo, fontWeight = FontWeight.Bold, color = RojoAcento)
+                        Text(
+                            ultimaAlerta.detalle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NegroIntenso
+                        )
+                    }
+                }
+            }
+        } else {
+            Surface(
+                onClick = { onNavegar(Tab.ESTADO) },
+                shape = RoundedCornerShape(16.dp),
+                color = GrisFondoSuave,
+                border = BorderStroke(1.dp, GrisBorde),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = AzulAcento,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Flota sin alertas · Toca para ver misiones",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = GrisTextoSecundario
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaModuloInicio(
+    titulo: String,
+    dato: String,
+    detalle: String,
+    icono: ImageVector,
+    colorFondoIcono: Color,
+    colorIcono: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = BlancoPuro),
+        border = BorderStroke(1.dp, GrisBorde),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colorFondoIcono),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icono,
+                    contentDescription = titulo,
+                    tint = colorIcono,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = titulo,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = NegroIntenso
+            )
+            Text(
+                text = dato,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = AzulAcento
+            )
+            Text(
+                text = detalle,
+                style = MaterialTheme.typography.bodySmall,
+                color = GrisTextoSecundario
+            )
         }
     }
 }
@@ -623,7 +896,7 @@ private fun BarraInferiorRedondeada(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -636,7 +909,7 @@ private fun BarraInferiorRedondeada(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -652,16 +925,16 @@ private fun BarraInferiorRedondeada(
                             .clip(RoundedCornerShape(24.dp))
                             .background(fondoPill)
                             .clickable { onSeleccionarTab(index) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .padding(horizontal = 11.dp, vertical = 9.dp)
                     ) {
                         Icon(
                             imageVector = tab.icono,
                             contentDescription = tab.titulo,
                             tint = colorContenido,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                         if (activo) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = tab.titulo,
                                 color = colorContenido,
@@ -1101,6 +1374,11 @@ private fun TarjetaMision(mision: Mision) {
 fun PedidosScreen(vm: PedidosViewModel = viewModel()) {
     val context = LocalContext.current
     val pedidos by vm.pedidos.collectAsState()
+
+    LaunchedEffect(Unit) {
+        AppContainer.pedidoRepository.sincronizarDesdeApi()
+    }
+
     var mostrarDialogo by rememberSaveable { mutableStateOf(false) }
     var pedidoSeleccionadoId by rememberSaveable { mutableStateOf<Int?>(null) }
     val pedidoSeleccionado = pedidos.firstOrNull { it.id == pedidoSeleccionadoId }

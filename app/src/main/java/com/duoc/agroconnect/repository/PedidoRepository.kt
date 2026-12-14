@@ -1,5 +1,6 @@
 package com.duoc.agroconnect.repository
 
+import com.duoc.agroconnect.AppContainer
 import com.duoc.agroconnect.model.EstadoPedido
 import com.duoc.agroconnect.model.Pedido
 import com.duoc.agroconnect.network.PedidoDto
@@ -11,11 +12,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class PedidoRepository {
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _pedidos = MutableStateFlow<List<Pedido>>(emptyList())
@@ -25,59 +24,63 @@ class PedidoRepository {
         sincronizarDesdeApi()
     }
 
+    fun limpiar() {
+        _pedidos.value = emptyList()
+    }
+
     fun sincronizarDesdeApi() {
+        val emailActual = AppContainer.authRepository.usuarioActual?.email
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+
+        // Limpiamos inmediatamente para no mostrar pedidos de la cuenta anterior
+        _pedidos.value = emptyList()
+
+        if (emailActual.isEmpty()) return
+
         scope.launch {
             try {
                 val remotos = RetrofitClient.api.obtenerPedidos()
-                _pedidos.value = remotos.map { it.toDomain() }.reversed()
+                _pedidos.value = remotos
+                    .filter { it.usuario_email?.trim()?.lowercase() == emailActual }
+                    .map { it.toDomain() }
+                    .reversed()
             } catch (_: Exception) {
             }
         }
     }
 
     fun agregar(producto: String, cantidad: Int, notas: String) {
-        val ahora = System.currentTimeMillis()
-        _pedidos.update { lista ->
-            val nuevoId = (lista.maxOfOrNull { it.id } ?: 0) + 1
-            listOf(
-                Pedido(
-                    id = nuevoId,
+        val emailActual = AppContainer.authRepository.usuarioActual?.email
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+
+        scope.launch {
+            try {
+                val nuevoDto = PedidoDto(
                     producto = producto,
                     cantidad = cantidad,
                     notas = notas,
-                    estado = EstadoPedido.PENDIENTE,
-                    fechaPedido = ahora,
-                    fechaEntrega = null
+                    estado = EstadoPedido.PENDIENTE.name,
+                    usuario_email = emailActual
                 )
-            ) + lista
-        }
-        scope.launch {
-            try {
-                RetrofitClient.api.crearPedido(
-                    PedidoDto(
-                        producto = producto,
-                        cantidad = cantidad,
-                        notas = notas,
-                        estado = EstadoPedido.PENDIENTE.name,
-                        fechaPedido = ahora,
-                        fechaEntrega = null
-                    )
-                )
-                sincronizarDesdeApi()
+                val creado = RetrofitClient.api.crearPedido(nuevoDto)
+                _pedidos.value = listOf(creado.toDomain()) + _pedidos.value
             } catch (_: Exception) {
             }
         }
     }
 
-    fun marcarEntregado(pedidoId: Int) {
-        val entrega = System.currentTimeMillis()
+    fun marcarEntregado(id: Int) {
         scope.launch {
             try {
                 RetrofitClient.api.actualizarEstadoPedido(
-                    id = pedidoId,
+                    id = id,
                     request = PedidoEstadoRequest(
                         estado = EstadoPedido.ENTREGADO.name,
-                        fechaEntrega = entrega
+                        fechaEntrega = System.currentTimeMillis()
                     )
                 )
                 sincronizarDesdeApi()

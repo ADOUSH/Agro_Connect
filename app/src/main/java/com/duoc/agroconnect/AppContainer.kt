@@ -10,8 +10,8 @@ object AppContainer {
     lateinit var authRepository: AuthRepository
         private set
 
-    val dronRepository = DronRepository()
-    val pedidoRepository = PedidoRepository()
+    val dronRepository by lazy { DronRepository() }
+    val pedidoRepository by lazy { PedidoRepository() }
 
     /** Se llama una sola vez desde AgroApplication, porque AuthRepository necesita el Context. */
     fun iniciar(context: Context) {
